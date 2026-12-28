@@ -1,0 +1,1201 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Grid Remover — удаление клеточек из PDF без артефактов</title>
+  <meta name="description" content="Локальный инструмент для деликатного осветления или полного удаления тетрадной сетки в PDF и сканах с сохранением структуры файла." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233B82F6' stroke-width='2'%3E%3Crect x='3' y='3' width='18' height='18' rx='3'/%3E%3Cpath d='M3 9h18M3 15h18M9 3v18M15 3v18' opacity='0.4'/%3E%3Cpath d='M7 17L17 7'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-base: #000000;
+      --bg-surface: #181818;
+      --bg-elevated: #1F1F1F;
+      --bg-control: #272727;
+      --bg-hover: #313131;
+      --border-subtle: rgba(255, 255, 255, 0.10);
+      --border-strong: rgba(255, 255, 255, 0.22);
+      --text-primary: #F5F5F5;
+      --text-secondary: #A3A3A3;
+      --text-muted: #737373;
+      --accent: #3B82F6;
+      --accent-hover: #2563EB;
+      --danger-bg: #271515;
+      --danger-border: rgba(239, 68, 68, 0.45);
+      --danger-text: #FCA5A5;
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      font-family: "Manrope", system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 20px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .mono {
+      font-family: "Geist Mono", ui-monospace, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .skip-link {
+      position: absolute;
+      left: -9999px;
+      top: 12px;
+      z-index: 100;
+      background: var(--bg-control);
+      color: var(--text-primary);
+      padding: 8px 12px;
+      border-radius: 8px;
+      text-decoration: none;
+    }
+    .skip-link:focus {
+      left: 12px;
+    }
+
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+      padding: 16px;
+      gap: 16px;
+      max-width: 1440px;
+      margin: 0 auto;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 12px 16px;
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 16px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background-color: var(--bg-control);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-primary);
+      flex-shrink: 0;
+    }
+
+    .brand h1 {
+      font-size: 16px;
+      line-height: 24px;
+      font-weight: 600;
+      text-wrap: balance;
+      letter-spacing: -0.01em;
+    }
+
+    .brand p {
+      font-size: 12px;
+      line-height: 16px;
+      color: var(--text-secondary);
+      text-wrap: pretty;
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-subtle);
+      background-color: var(--bg-control);
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 14px;
+      line-height: 20px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 300ms var(--ease-out), border-color 300ms var(--ease-out), transform 300ms var(--ease-out), opacity 300ms var(--ease-out);
+    }
+
+    .btn:hover:not(:disabled) {
+      background-color: var(--bg-hover);
+      border-color: var(--border-strong);
+    }
+
+    .btn:active:not(:disabled) {
+      transform: scale(0.98);
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-active {
+      border-color: var(--accent);
+      background-color: var(--bg-hover);
+    }
+
+    .btn-primary {
+      font-size: 16px;
+      line-height: 24px;
+      background-color: var(--accent);
+      border-color: var(--accent);
+      color: #FFFFFF;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background-color: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 16px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    @media (max-width: 960px) {
+      .workspace {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .panel {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .dropzone {
+      border: 1px dashed var(--border-strong);
+      border-radius: 8px;
+      background-color: var(--bg-elevated);
+      padding: 24px 16px;
+      text-align: center;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      transition: background-color 300ms var(--ease-out), border-color 300ms var(--ease-out);
+    }
+
+    .dropzone:hover,
+    .dropzone.dragover {
+      background-color: var(--bg-control);
+      border-color: var(--accent);
+    }
+
+    .dropzone-title {
+      font-size: 14px;
+      line-height: 20px;
+      font-weight: 600;
+      text-wrap: balance;
+      word-break: break-word;
+    }
+
+    .dropzone-sub {
+      font-size: 12px;
+      line-height: 16px;
+      color: var(--text-secondary);
+      text-wrap: pretty;
+    }
+
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .control-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .control-label {
+      font-size: 14px;
+      line-height: 20px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .control-value {
+      font-size: 14px;
+      line-height: 20px;
+      font-weight: 600;
+      color: var(--accent);
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+      height: 6px;
+    }
+
+    .preset-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .preset-btn {
+      padding: 8px 4px;
+      border-radius: 8px;
+      border: 1px solid var(--border-subtle);
+      background-color: var(--bg-elevated);
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 12px;
+      line-height: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 300ms var(--ease-out), color 300ms var(--ease-out), border-color 300ms var(--ease-out), transform 300ms var(--ease-out);
+    }
+
+    .preset-btn:hover {
+      background-color: var(--bg-control);
+      color: var(--text-primary);
+    }
+
+    .preset-btn.active {
+      background-color: var(--bg-control);
+      color: var(--text-primary);
+      border-color: var(--accent);
+    }
+
+    .preset-btn:active {
+      transform: scale(0.98);
+    }
+
+    select {
+      width: 100%;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-subtle);
+      background-color: var(--bg-elevated);
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 14px;
+      line-height: 20px;
+      cursor: pointer;
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 12px;
+      background-color: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .toggle-text {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .toggle-title {
+      font-size: 14px;
+      line-height: 20px;
+      font-weight: 500;
+    }
+
+    .toggle-hint {
+      font-size: 12px;
+      line-height: 16px;
+      color: var(--text-secondary);
+    }
+
+    .toggle-row input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--accent);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .stats-card {
+      background-color: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 12px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .stat-item {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .stat-k {
+      font-size: 12px;
+      line-height: 16px;
+      color: var(--text-secondary);
+    }
+
+    .stat-v {
+      font-size: 14px;
+      line-height: 20px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .progress-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px;
+      border-radius: 8px;
+      background-color: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .progress-track {
+      height: 6px;
+      border-radius: 9999px;
+      background-color: var(--bg-control);
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 100%;
+      background-color: var(--accent);
+      transform-origin: left center;
+      transform: scaleX(0);
+      transition: transform 350ms var(--ease-out);
+    }
+
+    .status-banner {
+      padding: 12px;
+      border-radius: 8px;
+      background-color: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      font-size: 12px;
+      line-height: 16px;
+      color: var(--text-secondary);
+      text-wrap: pretty;
+    }
+
+    .status-banner.error {
+      background-color: var(--danger-bg);
+      border-color: var(--danger-border);
+      color: var(--danger-text);
+    }
+
+    .viewer-panel {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-height: 600px;
+    }
+
+    .viewer-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .toolbar-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pill {
+      padding: 4px 12px;
+      border-radius: 8px;
+      background-color: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      font-size: 12px;
+      line-height: 16px;
+      color: var(--text-secondary);
+    }
+
+    .viewport {
+      position: relative;
+      flex: 1;
+      background-color: #131209;
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      overflow: auto;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 12px;
+      min-height: 540px;
+      max-height: calc(100vh - 180px);
+    }
+
+    .viewport.centered {
+      align-items: center;
+    }
+
+    .empty-state {
+      max-width: 400px;
+      text-align: center;
+      padding: 32px 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .empty-state h2 {
+      font-size: 18px;
+      line-height: 28px;
+      font-weight: 600;
+      text-wrap: balance;
+    }
+
+    .empty-state p {
+      font-size: 14px;
+      line-height: 20px;
+      color: var(--text-secondary);
+      text-wrap: pretty;
+    }
+
+    .loading-overlay {
+      position: absolute;
+      inset: 12px;
+      z-index: 20;
+      border-radius: 8px;
+      background-color: rgba(24, 24, 24, 0.86);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-primary);
+      font-size: 14px;
+      font-weight: 500;
+      padding: 24px;
+      text-align: center;
+    }
+
+    .compare-stage {
+      position: relative;
+      display: block;
+      flex-shrink: 0;
+      user-select: none;
+      line-height: 0;
+    }
+
+    .compare-stage img {
+      display: block;
+      max-width: none;
+      pointer-events: none;
+    }
+
+    .compare-after-wrap {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
+
+    .compare-handle {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background-color: var(--accent);
+      cursor: ew-resize;
+      z-index: 10;
+    }
+
+    .compare-knob {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 32px;
+      height: 32px;
+      border-radius: 9999px;
+      background-color: var(--bg-surface);
+      border: 2px solid var(--accent);
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .badge-tag {
+      position: absolute;
+      top: 12px;
+      padding: 4px 8px;
+      border-radius: 4px;
+      background-color: rgba(0, 0, 0, 0.78);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+      font-size: 12px;
+      line-height: 16px;
+      font-weight: 600;
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    .badge-before { left: 12px; }
+    .badge-after { right: 12px; }
+
+    .hidden { display: none !important; }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main-viewer">Перейти к просмотру документа</a>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+            <path d="M3 9h18M3 15h18M9 3v18M15 3v18" opacity="0.45"></path>
+            <path d="M7 17L17 7"></path>
+          </svg>
+        </div>
+        <div>
+          <h1>Grid Remover</h1>
+          <p>Осветление и удаление тетрадной сетки без изменения остального PDF</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btn-export" class="btn btn-primary" disabled>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12"></path>
+            <path d="M7 11l5 5 5-5"></path>
+            <path d="M4 19h16"></path>
+          </svg>
+          <span>Скачать обработанный файл</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <aside class="panel" aria-label="Настройки обработки">
+        <label class="dropzone" id="dropzone" for="file-input">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="12" y1="18" x2="12" y2="12"></line>
+            <polyline points="9 15 12 12 15 15"></polyline>
+          </svg>
+          <span class="dropzone-title" id="dropzone-title">Выберите PDF или скан</span>
+          <span class="dropzone-sub">Перетащите файл сюда или нажмите для выбора</span>
+          <input id="file-input" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.tif,.tiff" class="hidden" />
+        </label>
+
+        <div class="control-group">
+          <div class="control-header">
+            <label class="control-label" for="strength-slider">Сила удаления сетки</label>
+            <span class="control-value mono" id="strength-label">85%</span>
+          </div>
+          <input id="strength-slider" type="range" min="0" max="100" step="1" value="85" />
+          <div class="preset-row" role="group" aria-label="Быстрые уровни">
+            <button type="button" class="preset-btn" data-strength="70">Мягко 70%</button>
+            <button type="button" class="preset-btn active" data-strength="85">Тускло 85%</button>
+            <button type="button" class="preset-btn" data-strength="100">Убрать 100%</button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label class="control-label" for="mode-select">Защита почерка</label>
+          <select id="mode-select">
+            <option value="auto" selected>Авто (цвет и геометрия)</option>
+            <option value="color+geometry">Цветная ручка и геометрия</option>
+            <option value="geometry">Только геометрия (ч/б сканы)</option>
+          </select>
+        </div>
+
+        <label class="toggle-row" for="polish-check">
+          <span class="toggle-text">
+            <span class="toggle-title">Доводка остаточного шума</span>
+            <span class="toggle-hint">Убирает следы JPEG и ореолы строго вне почерка</span>
+          </span>
+          <input id="polish-check" type="checkbox" checked />
+        </label>
+
+        <label class="toggle-row" for="lossless-check">
+          <span class="toggle-text">
+            <span class="toggle-title">Без потерь внутри PDF</span>
+            <span class="toggle-hint">PNG/Flate вместо JPEG 95 (файл тяжелее, но без сжатия)</span>
+          </span>
+          <input id="lossless-check" type="checkbox" />
+        </label>
+
+        <div class="stats-card" id="stats-card">
+          <div class="stat-item">
+            <span class="stat-k">Линии сетки</span>
+            <span class="stat-v mono" id="stat-lines">—</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-k">Шаг клетки</span>
+            <span class="stat-v mono" id="stat-cell">—</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-k">Узлы β / паста γ</span>
+            <span class="stat-v mono" id="stat-phys">—</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-k">Время расчёта</span>
+            <span class="stat-v mono" id="stat-time">—</span>
+          </div>
+        </div>
+
+        <div class="progress-wrap hidden" id="export-progress-wrap">
+          <div class="control-header">
+            <span class="stat-k" id="export-progress-label">Экспорт PDF...</span>
+            <span class="stat-k mono" id="export-progress-pct">0%</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="export-progress-fill"></div>
+          </div>
+        </div>
+
+        <div class="status-banner" id="status-banner" role="status" aria-live="polite">
+          Готов к загрузке PDF или изображения.
+        </div>
+      </aside>
+
+      <section class="viewer-panel" id="main-viewer" aria-label="Предпросмотр до и после">
+        <div class="viewer-toolbar">
+          <div class="toolbar-group">
+            <button type="button" class="btn" id="btn-prev-page" disabled>Назад</button>
+            <span class="pill mono" id="page-indicator">Стр. 0 / 0</span>
+            <button type="button" class="btn" id="btn-next-page" disabled>Вперёд</button>
+          </div>
+
+          <div class="toolbar-group">
+            <span class="pill">Масштаб</span>
+            <button type="button" class="btn zoom-btn btn-active" data-zoom="fit">По размеру</button>
+            <button type="button" class="btn zoom-btn" data-zoom="1">100%</button>
+            <button type="button" class="btn zoom-btn" data-zoom="2">200%</button>
+            <button type="button" class="btn zoom-btn" data-zoom="3">300%</button>
+          </div>
+        </div>
+
+        <div class="viewport centered" id="viewport">
+          <div class="empty-state" id="empty-state">
+            <h2>Загрузите скан или PDF для проверки</h2>
+            <p>После загрузки вы сможете переключать страницы, двигать шторку сравнения, приближать перекрестия до 300% и скачать полный документ в исходном разрешении.</p>
+          </div>
+
+          <div class="loading-overlay hidden" id="loading-overlay">
+            Анализ геометрии криволинейной сетки...
+          </div>
+
+          <div class="compare-stage hidden" id="compare-stage">
+            <img id="img-before" alt="Исходная страница до удаления сетки" />
+            <div class="compare-after-wrap" id="after-wrap">
+              <img id="img-after" alt="Обработанная страница после удаления сетки" />
+            </div>
+            <div class="badge-tag badge-before">До</div>
+            <div class="badge-tag badge-after">После</div>
+            <div class="compare-handle" id="compare-handle" role="slider" aria-label="Шторка сравнения" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0">
+              <div class="compare-knob" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="9 18 3 12 9 6"></polyline>
+                  <polyline points="15 6 21 12 15 18"></polyline>
+                </svg>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const state = {
+      fileId: null,
+      filename: null,
+      pageCount: 0,
+      currentPage: 1,
+      strength: 85,
+      mode: "auto",
+      polish: true,
+      lossless: false,
+      splitPct: 50,
+      zoomMode: "fit",
+      natWidth: 0,
+      natHeight: 0,
+      hasImage: false,
+      previewTimer: null,
+      previewAbort: null,
+      requestSeq: 0,
+      exporting: false,
+    };
+
+    const el = {
+      dropzone: document.getElementById("dropzone"),
+      dropzoneTitle: document.getElementById("dropzone-title"),
+      fileInput: document.getElementById("file-input"),
+      strengthSlider: document.getElementById("strength-slider"),
+      strengthLabel: document.getElementById("strength-label"),
+      modeSelect: document.getElementById("mode-select"),
+      polishCheck: document.getElementById("polish-check"),
+      losslessCheck: document.getElementById("lossless-check"),
+      btnExport: document.getElementById("btn-export"),
+      btnPrev: document.getElementById("btn-prev-page"),
+      btnNext: document.getElementById("btn-next-page"),
+      pageIndicator: document.getElementById("page-indicator"),
+      statusBanner: document.getElementById("status-banner"),
+      exportProgressWrap: document.getElementById("export-progress-wrap"),
+      exportProgressLabel: document.getElementById("export-progress-label"),
+      exportProgressPct: document.getElementById("export-progress-pct"),
+      exportProgressFill: document.getElementById("export-progress-fill"),
+      viewport: document.getElementById("viewport"),
+      emptyState: document.getElementById("empty-state"),
+      loadingOverlay: document.getElementById("loading-overlay"),
+      stage: document.getElementById("compare-stage"),
+      imgBefore: document.getElementById("img-before"),
+      imgAfter: document.getElementById("img-after"),
+      afterWrap: document.getElementById("after-wrap"),
+      handle: document.getElementById("compare-handle"),
+      statLines: document.getElementById("stat-lines"),
+      statCell: document.getElementById("stat-cell"),
+      statPhys: document.getElementById("stat-phys"),
+      statTime: document.getElementById("stat-time"),
+    };
+
+    function setStatus(msg, isError = false) {
+      el.statusBanner.textContent = msg;
+      el.statusBanner.classList.toggle("error", isError);
+    }
+
+    function loadImageSrc(imgEl, src) {
+      return new Promise((resolve, reject) => {
+        if (imgEl.src === src && imgEl.complete && imgEl.naturalWidth > 0) {
+          resolve();
+          return;
+        }
+        imgEl.onload = () => resolve();
+        imgEl.onerror = () => reject(new Error("Не удалось декодировать предпросмотр."));
+        imgEl.src = src;
+        if (imgEl.complete && imgEl.naturalWidth > 0) {
+          resolve();
+        }
+      });
+    }
+
+    function updateSplit(pct) {
+      state.splitPct = Math.max(0, Math.min(100, pct));
+      el.handle.style.left = state.splitPct + "%";
+      el.handle.setAttribute("aria-valuenow", String(Math.round(state.splitPct)));
+      el.afterWrap.style.clipPath = `inset(0 0 0 ${state.splitPct}%)`;
+    }
+
+    function applyZoom() {
+      const nw = el.imgBefore.naturalWidth || state.natWidth;
+      const nh = el.imgBefore.naturalHeight || state.natHeight;
+      if (!nw || !nh) return;
+      state.natWidth = nw;
+      state.natHeight = nh;
+
+      let w = nw;
+      let h = nh;
+      if (state.zoomMode === "fit") {
+        const vw = Math.max(320, el.viewport.clientWidth - 28);
+        const vh = Math.max(320, el.viewport.clientHeight - 28);
+        const sc = Math.min(vw / w, vh / h, 1.0);
+        w = Math.max(120, Math.round(w * sc));
+        h = Math.max(120, Math.round(h * sc));
+        el.viewport.classList.add("centered");
+      } else {
+        const sc = Number(state.zoomMode);
+        w = Math.round(w * sc);
+        h = Math.round(h * sc);
+        el.viewport.classList.remove("centered");
+      }
+
+      el.imgBefore.style.width = w + "px";
+      el.imgBefore.style.height = h + "px";
+      el.imgAfter.style.width = w + "px";
+      el.imgAfter.style.height = h + "px";
+      el.stage.style.width = w + "px";
+      el.stage.style.height = h + "px";
+    }
+
+    async function fetchPreview(showOverlay = false) {
+      if (!state.fileId) return;
+      if (state.previewAbort) {
+        state.previewAbort.abort();
+      }
+      const controller = new AbortController();
+      state.previewAbort = controller;
+      const seq = ++state.requestSeq;
+
+      if (showOverlay || !state.hasImage) {
+        el.loadingOverlay.textContent = `Анализ страницы ${state.currentPage} из ${state.pageCount}...`;
+        el.loadingOverlay.classList.remove("hidden");
+      }
+      setStatus(`Обновление предпросмотра страницы ${state.currentPage} из ${state.pageCount}...`);
+
+      try {
+        const resp = await fetch("/api/preview", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            file_id: state.fileId,
+            page: state.currentPage,
+            strength: state.strength / 100.0,
+            color_mode: state.mode,
+            polish: state.polish,
+          }),
+        });
+        if (!resp.ok) {
+          let detail = `Ошибка сервера (${resp.status})`;
+          try {
+            const err = await resp.json();
+            if (err && err.detail) detail = err.detail;
+          } catch (_) {}
+          throw new Error(detail);
+        }
+        const data = await resp.json();
+        if (seq !== state.requestSeq) return;
+
+        // Wait for BOTH images to decode cleanly BEFORE showing and computing zoom dimensions
+        await Promise.all([
+          loadImageSrc(el.imgBefore, data.before_data_url),
+          loadImageSrc(el.imgAfter, data.after_data_url),
+        ]);
+        if (seq !== state.requestSeq) return;
+
+        state.hasImage = true;
+        el.emptyState.classList.add("hidden");
+        el.loadingOverlay.classList.add("hidden");
+        el.stage.classList.remove("hidden");
+
+        requestAnimationFrame(() => {
+          applyZoom();
+          updateSplit(state.splitPct);
+        });
+
+        el.statLines.textContent = data.grid_detected ? `${data.n_h_lines}H × ${data.n_v_lines}V` : "Нет сетки";
+        el.statCell.textContent = data.grid_detected ? `${data.cell_h.toFixed(1)}×${data.cell_v.toFixed(1)} px` : "—";
+        el.statPhys.textContent = data.grid_detected ? `${data.beta_cross.toFixed(2)} / ${data.gamma_ink.toFixed(2)}` : "—";
+        el.statTime.textContent = `${data.elapsed_sec.toFixed(2)} с`;
+
+        setStatus(
+          data.grid_detected
+            ? `Страница ${state.currentPage} из ${state.pageCount} готова. Сила удаления ${state.strength}%.`
+            : `На странице ${state.currentPage} регулярная сетка не найдена. Страница останется без изменений.`
+        );
+      } catch (e) {
+        if (e.name === "AbortError") return;
+        if (seq !== state.requestSeq) return;
+        el.loadingOverlay.classList.add("hidden");
+        setStatus(e.message || "Не удалось построить предпросмотр.", true);
+      }
+    }
+
+    function schedulePreview(delayMs = 150, showOverlay = false) {
+      clearTimeout(state.previewTimer);
+      state.previewTimer = setTimeout(() => fetchPreview(showOverlay), delayMs);
+    }
+
+    async function uploadFile(file) {
+      if (!file) return;
+      el.dropzoneTitle.textContent = file.name;
+      el.loadingOverlay.textContent = `Загрузка файла ${file.name}...`;
+      el.loadingOverlay.classList.remove("hidden");
+      setStatus("Загрузка файла " + file.name + "...");
+
+      const fd = new FormData();
+      fd.append("file", file);
+
+      try {
+        const resp = await fetch("/api/upload", { method: "POST", body: fd });
+        if (!resp.ok) {
+          let detail = `Ошибка загрузки (${resp.status})`;
+          try {
+            const err = await resp.json();
+            if (err && err.detail) detail = err.detail;
+          } catch (_) {}
+          throw new Error(detail);
+        }
+        const data = await resp.json();
+        state.fileId = data.file_id;
+        state.filename = data.filename;
+        state.pageCount = data.page_count;
+        state.currentPage = 1;
+        state.hasImage = false;
+        el.btnExport.disabled = false;
+        updatePageControls();
+        await fetchPreview(true);
+      } catch (e) {
+        el.loadingOverlay.classList.add("hidden");
+        setStatus(e.message || "Загрузка не удалась.", true);
+      }
+    }
+
+    function updatePageControls() {
+      el.pageIndicator.textContent = `Стр. ${state.currentPage} / ${state.pageCount}`;
+      el.btnPrev.disabled = state.currentPage <= 1;
+      el.btnNext.disabled = state.currentPage >= state.pageCount;
+    }
+
+    el.fileInput.addEventListener("change", (ev) => uploadFile(ev.target.files[0]));
+    el.dropzone.addEventListener("dragover", (ev) => {
+      ev.preventDefault();
+      el.dropzone.classList.add("dragover");
+    });
+    el.dropzone.addEventListener("dragleave", () => el.dropzone.classList.remove("dragover"));
+    el.dropzone.addEventListener("drop", (ev) => {
+      ev.preventDefault();
+      el.dropzone.classList.remove("dragover");
+      if (ev.dataTransfer.files.length) uploadFile(ev.dataTransfer.files[0]);
+    });
+
+    el.strengthSlider.addEventListener("input", () => {
+      state.strength = Number(el.strengthSlider.value);
+      el.strengthLabel.textContent = state.strength + "%";
+      document.querySelectorAll(".preset-btn").forEach((b) => {
+        b.classList.toggle("active", Number(b.dataset.strength) === state.strength);
+      });
+      schedulePreview(140, false);
+    });
+
+    document.querySelectorAll(".preset-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.strength = Number(btn.dataset.strength);
+        el.strengthSlider.value = String(state.strength);
+        el.strengthLabel.textContent = state.strength + "%";
+        document.querySelectorAll(".preset-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        schedulePreview(40, false);
+      });
+    });
+
+    el.modeSelect.addEventListener("change", () => {
+      state.mode = el.modeSelect.value;
+      fetchPreview(true);
+    });
+
+    el.polishCheck.addEventListener("change", () => {
+      state.polish = el.polishCheck.checked;
+      schedulePreview(60, false);
+    });
+
+    el.losslessCheck.addEventListener("change", () => {
+      state.lossless = el.losslessCheck.checked;
+    });
+
+    el.btnPrev.addEventListener("click", () => {
+      if (state.currentPage > 1) {
+        state.currentPage -= 1;
+        updatePageControls();
+        schedulePreview(160, true);
+      }
+    });
+
+    el.btnNext.addEventListener("click", () => {
+      if (state.currentPage < state.pageCount) {
+        state.currentPage += 1;
+        updatePageControls();
+        schedulePreview(160, true);
+      }
+    });
+
+    document.querySelectorAll(".zoom-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.zoomMode = btn.dataset.zoom;
+        document.querySelectorAll(".zoom-btn").forEach((b) => b.classList.toggle("btn-active", b === btn));
+        applyZoom();
+      });
+    });
+
+    // Interactive split handle dragging
+    let dragging = false;
+    function setSplitFromClientX(clientX) {
+      const rect = el.stage.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const pct = ((clientX - rect.left) / rect.width) * 100.0;
+      updateSplit(pct);
+    }
+
+    el.handle.addEventListener("pointerdown", (ev) => {
+      dragging = true;
+      el.handle.setPointerCapture(ev.pointerId);
+      setSplitFromClientX(ev.clientX);
+    });
+    el.handle.addEventListener("pointermove", (ev) => {
+      if (dragging) setSplitFromClientX(ev.clientX);
+    });
+    el.handle.addEventListener("pointerup", () => { dragging = false; });
+    el.stage.addEventListener("pointerdown", (ev) => {
+      if (ev.target === el.handle || el.handle.contains(ev.target)) return;
+      setSplitFromClientX(ev.clientX);
+    });
+    el.handle.addEventListener("keydown", (ev) => {
+      if (ev.key === "ArrowLeft") updateSplit(state.splitPct - 5);
+      if (ev.key === "ArrowRight") updateSplit(state.splitPct + 5);
+    });
+
+    // Asynchronous full-resolution export with live page-by-page progress (never hits 100s timeout)
+    function setExportProgress(pct, label) {
+      const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+      el.exportProgressWrap.classList.remove("hidden");
+      el.exportProgressLabel.textContent = label;
+      el.exportProgressPct.textContent = clamped + "%";
+      el.exportProgressFill.style.transform = `scaleX(${clamped / 100})`;
+    }
+
+    el.btnExport.addEventListener("click", async () => {
+      if (!state.fileId || state.exporting) return;
+      state.exporting = true;
+      el.btnExport.disabled = true;
+      setExportProgress(2, "Запуск полной обработки...");
+      setStatus("Запущена фоновая обработка всех страниц в исходном разрешении...");
+
+      try {
+        const startResp = await fetch("/api/export/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            file_id: state.fileId,
+            strength: state.strength / 100.0,
+            color_mode: state.mode,
+            polish: state.polish,
+            lossless: state.lossless,
+          }),
+        });
+        if (!startResp.ok) {
+          let detail = `Ошибка запуска экспорта (${startResp.status})`;
+          try {
+            const err = await startResp.json();
+            if (err && err.detail) detail = err.detail;
+          } catch (_) {}
+          throw new Error(detail);
+        }
+        const { job_id } = await startResp.json();
+
+        // Poll status every 1.2s until done or error
+        while (true) {
+          await new Promise((r) => setTimeout(r, 1200));
+          const stResp = await fetch(`/api/export/status/${job_id}`);
+          if (!stResp.ok) {
+            throw new Error(`Потеряна связь с задачей экспорта (${stResp.status})`);
+          }
+          const st = await stResp.json();
+          const ratio = st.total_pages > 0 ? (st.current_page / st.total_pages) * 100 : 0;
+          if (st.status === "queued") {
+            setExportProgress(5, st.message || "Ожидание очереди...");
+          } else if (st.status === "running") {
+            setExportProgress(Math.max(8, Math.min(95, ratio)), st.message || "Обработка страниц...");
+            setStatus(st.message || "Обработка страниц в полном разрешении...");
+          } else if (st.status === "done") {
+            setExportProgress(100, "Готово. Загрузка файла...");
+            const a = document.createElement("a");
+            a.href = `/api/export/download/${job_id}`;
+            a.download = st.filename || "cleaned.pdf";
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setStatus(`Готовый файл ${st.filename || ""} отправлен на скачивание.`);
+            break;
+          } else if (st.status === "error") {
+            throw new Error(st.error || "Ошибка при обработке файла.");
+          }
+        }
+      } catch (e) {
+        setStatus(e.message || "Ошибка при экспорте файла.", true);
+      } finally {
+        state.exporting = false;
+        el.btnExport.disabled = false;
+      }
+    });
+
+    (async () => {
+      try {
+        const resp = await fetch("/api/preloaded");
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data.file_id) {
+            state.fileId = data.file_id;
+            state.filename = data.filename;
+            state.pageCount = data.page_count;
+            state.currentPage = 1;
+            el.dropzoneTitle.textContent = data.filename;
+            el.btnExport.disabled = false;
+            updatePageControls();
+            await fetchPreview(true);
+          }
+        }
+      } catch (_) {}
+    })();
+
+    window.addEventListener("resize", () => {
+      if (state.zoomMode === "fit" && state.hasImage) applyZoom();
+    });
+  </script>
+</body>
+</html>

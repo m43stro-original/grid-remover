@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "grid-remover"
+version = "0.1.0"
+description = "Artifact-free curved notebook grid removal and fading tool for PDFs and scans"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "opencv-python-headless>=4.8",
+    "PyMuPDF>=1.23",
+    "Pillow>=9.0",
+    "fastapi>=0.104",
+    "uvicorn>=0.24",
+    "python-multipart>=0.0.6",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.4", "httpx>=0.25"]
+
+[project.scripts]
+grid-remover = "grid_remover.cli:main"
+grid-remover-ui = "grid_remover.web_app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
